@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Saffron Street Bakery - Catering Quote</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 16px; background: #fff7e8; color: #3b2a1a; font-family: "Segoe UI", Arial, sans-serif; line-height: 1.4; }
+  main, #quote { max-width: 640px; margin: 0 auto; }
+  h1 { margin: 0 0 4px; color: #b85c00; }
+  .card { background: #fff; border: 1px solid #f0d5a8; border-radius: 12px; padding: 16px; margin-top: 16px; }
+  label { display: block; font-weight: 600; }
+  input { font: inherit; padding: 8px 10px; border: 1px solid #c9a46c; border-radius: 8px; }
+  .details { display: flex; flex-wrap: wrap; gap: 12px; }
+  .details > div { flex: 1 1 200px; }
+  .details input { width: 100%; }
+  .item { display: grid; grid-template-columns: 1fr 90px 110px; gap: 4px 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid #f5e4c6; }
+  .item:last-child { border-bottom: 0; }
+  .item input { width: 100%; }
+  .item input[aria-invalid="true"] { border: 2px solid #b00020; }
+  .price { display: block; font-weight: normal; color: #7a6248; font-size: .9em; }
+  .amount { text-align: right; }
+  .error { grid-column: 1 / -1; color: #b00020; font-size: .9em; }
+  .error:empty { display: none; }
+  .totals div { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; }
+  .totals .total { border-top: 2px solid #b85c00; margin-top: 6px; padding-top: 8px; font-size: 1.3em; font-weight: 700; }
+  .note { color: #7a6248; font-size: .9em; margin: 8px 0 0; }
+  button { display: block; width: 100%; margin-top: 16px; padding: 14px; font: inherit; font-weight: 700; color: #fff; background: #b85c00; border: 0; border-radius: 10px; cursor: pointer; }
+  button:hover { background: #944a00; }
+  #message { color: #b00020; text-align: center; }
+  #quote { display: none; }
+  table { width: 100%; border-collapse: collapse; margin: 16px 0; }
+  th, td { text-align: right; padding: 6px 4px; border-bottom: 1px solid #ccc; }
+  th:first-child, td:first-child { text-align: left; }
+
+  @media print {
+    body { background: #fff; color: #000; padding: 0; }
+    main { display: none; }
+    #quote { display: block; }
+    #quote h1 { color: #000; }
+    .totals .total { border-color: #000; }
+    tr, .totals { break-inside: avoid; }
+  }
+</style>
+</head>
+<body>
+
+<main>
+  <h1>Saffron Street Bakery</h1>
+  <div>Catering quote calculator</div>
+
+  <section class="card details">
+    <div>
+      <label for="customer">Customer's name</label>
+      <input id="customer" type="text" autocomplete="off">
+    </div>
+    <div>
+      <label for="date">Event date</label>
+      <input id="date" type="date">
+    </div>
+  </section>
+
+  <section class="card" id="items"></section>
+
+  <section class="card">
+    <div class="totals" aria-live="polite">
+      <div><span>Subtotal</span><span data-total="subtotal"></span></div>
+      <div><span>GST (5%)</span><span data-total="gst"></span></div>
+      <div><span>Delivery fee</span><span data-total="delivery"></span></div>
+      <div class="total"><span>Total to pay</span><span data-total="total"></span></div>
+    </div>
+    <p class="note">Delivery is Rs 150, and free when the subtotal is Rs 3,000 or more.</p>
+  </section>
+
+  <button id="print" type="button">Print quote</button>
+  <p id="message" role="alert"></p>
+</main>
+
+<section id="quote">
+  <h1>Saffron Street Bakery</h1>
+  <div>Catering quote</div>
+  <p>
+    <strong>Customer:</strong> <span id="q-customer"></span><br>
+    <strong>Event date:</strong> <span id="q-date"></span>
+  </p>
+  <table>
+    <thead><tr><th>Item</th><th>Quantity</th><th>Price</th><th>Amount</th></tr></thead>
+    <tbody id="q-items"></tbody>
+  </table>
+  <div class="totals">
+    <div><span>Subtotal</span><span data-total="subtotal"></span></div>
+    <div><span>GST (5%)</span><span data-total="gst"></span></div>
+    <div><span>Delivery fee</span><span data-total="delivery"></span></div>
+    <div class="total"><span>Total to pay</span><span data-total="total"></span></div>
+  </div>
+</section>
+
+<script>
+  // To change the menu or prices, edit this list and the numbers below it.
+  const ITEMS = [
+    { name: "Veg sandwich platter (10 pieces)", price: 450, unit: "" },
+    { name: "Paneer puff", price: 40, unit: " each" },
+    { name: "Mini samosa box (12 pieces)", price: 180, unit: "" },
+    { name: "Chocolate brownie", price: 60, unit: " each" },
+    { name: "Fruit cake (1 kg)", price: 750, unit: "" },
+    { name: "Masala chai flask (10 cups)", price: 300, unit: "" }
+  ];
+  const GST_PERCENT = 5;
+  const DELIVERY_FEE = 150;
+  const FREE_DELIVERY_FROM = 3000; // if you change these, update the note on the page too
+
+  const byId = id => document.getElementById(id);
+
+  // Indian rupees with Indian commas; paise only when there are some.
+  function money(amount) {
+    const digits = Number.isInteger(amount) ? 0 : 2;
+    return "Rs " + new Intl.NumberFormat("en-IN", {
+      minimumFractionDigits: digits, maximumFractionDigits: digits
+    }).format(amount);
+  }
+
+  const rows = ITEMS.map((item, i) => {
+    const row = document.createElement("div");
+    row.className = "item";
+    row.innerHTML =
+      `<label for="qty${i}">${item.name}<span class="price">${money(item.price)}${item.unit}</span></label>` +
+      `<input id="qty${i}" type="number" min="0" step="1" inputmode="numeric" placeholder="0">` +
+      `<span class="amount"></span><span class="error"></span>`;
+    byId("items").appendChild(row);
+    return {
+      item,
+      input: row.querySelector("input"),
+      amount: row.querySelector(".amount"),
+      error: row.querySelector(".error")
+    };
+  });
+
+  // Blank counts as 0. Returns null for anything that is not a whole number of 0 or more.
+  function readQuantity(input) {
+    if (input.validity.badInput) return null;
+    if (input.value === "") return 0;
+    const n = Number(input.value);
+    return Number.isSafeInteger(n) && n >= 0 ? n : null;
+  }
+
+  let hasError = false;
+  let subtotal = 0;
+
+  function update() {
+    hasError = false;
+    subtotal = 0;
+    byId("q-items").textContent = "";
+
+    for (const { item, input, amount, error } of rows) {
+      const qty = readQuantity(input);
+      const bad = qty === null;
+      hasError = hasError || bad;
+      input.setAttribute("aria-invalid", bad);
+      error.textContent = bad ? "Please enter a whole number, 0 or more. This item is not counted." : "";
+
+      const line = (qty || 0) * item.price;
+      subtotal += line;
+      amount.textContent = money(line);
+
+      if (qty > 0) {
+        const tr = byId("q-items").insertRow();
+        for (const text of [item.name, qty.toLocaleString("en-IN"), money(item.price), money(line)]) {
+          tr.insertCell().textContent = text;
+        }
+      }
+    }
+
+    const gst = subtotal * GST_PERCENT / 100;
+    const free = subtotal >= FREE_DELIVERY_FROM;
+    const delivery = subtotal === 0 || free ? 0 : DELIVERY_FEE;
+    const values = {
+      subtotal: money(subtotal),
+      gst: money(gst),
+      delivery: free ? "Free" : money(delivery),
+      total: money(subtotal + gst + delivery)
+    };
+    document.querySelectorAll("[data-total]").forEach(el => el.textContent = values[el.dataset.total]);
+
+    byId("q-customer").textContent = byId("customer").value.trim() || "________________";
+    const date = byId("date").value;
+    byId("q-date").textContent = date
+      ? new Date(date + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" })
+      : "________________";
+
+    byId("message").textContent = "";
+  }
+
+  document.querySelector("main").addEventListener("input", update);
+
+  byId("print").addEventListener("click", () => {
+    update();
+    if (hasError) byId("message").textContent = "Please fix the quantities marked in red first.";
+    else if (subtotal === 0) byId("message").textContent = "Please enter a quantity for at least one item first.";
+    else window.print();
+  });
+
+  // Also covers Ctrl+P and quantities the browser restores after a reload.
+  window.addEventListener("beforeprint", update);
+  window.addEventListener("pageshow", update);
+  update();
+</script>
+</body>
+</html>
